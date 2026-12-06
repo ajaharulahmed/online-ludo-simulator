@@ -15,7 +15,7 @@
     try {
       tg.ready();
       tg.expand();
-      if (tg.setHeaderColor) tg.setHeaderColor('#17181c');
+      if (tg.setHeaderColor) tg.setHeaderColor('#101116');
       if (tg.initDataUnsafe && tg.initDataUnsafe.user && tg.initDataUnsafe.user.first_name) {
         tgName = tg.initDataUnsafe.user.first_name;
       }
@@ -145,8 +145,10 @@
   // ---------- Board construction ----------
   var boardEl = $('board');
   var tokenEls = []; // [playerIdx][tokenIdx] -> element (rebuilt per game by color order)
+  var shadowEls = []; // [playerIdx][tokenIdx] -> flat contact-shadow element
   var baseEls = {};       // color -> base element
   var baseLabelEls = {};  // color -> label element
+  var fxLayer = null;     // particle layer inside the board
 
   function cellPos(row, col) {
     return { left: (col + 0.5) * CELL, top: (row + 0.5) * CELL };
@@ -156,6 +158,11 @@
     boardEl.innerHTML = '';
     baseEls = {};
     baseLabelEls = {};
+    shadowEls = [];
+    // Flat furniture plane (bases, cells, center) — tokens float above it in 3D.
+    var furniture = document.createElement('div');
+    furniture.className = 'board-furniture';
+    boardEl.appendChild(furniture);
     // Bases (6x6 corners) with inner white yard + player label pill
     var bases = [
       { color: 'red', row: 0, col: 0 },
@@ -175,7 +182,7 @@
       label.className = 'base-label';
       label.textContent = COLOR_NAME[b.color];
       d.appendChild(label);
-      boardEl.appendChild(d);
+      furniture.appendChild(d);
       baseEls[b.color] = d;
       baseLabelEls[b.color] = label;
     });
@@ -188,8 +195,13 @@
       for (var c in L.START_INDEX) {
         if (L.START_INDEX[c] === idx) d.className += ' start-' + c;
       }
-      if (L.SAFE[idx]) d.textContent = '★';
-      boardEl.appendChild(d);
+      if (L.SAFE[idx]) {
+        var star = document.createElement('span');
+        star.className = 'star';
+        star.textContent = '★';
+        d.appendChild(star);
+      }
+      furniture.appendChild(d);
     });
     // Home columns
     L.COLORS.forEach(function (color) {
@@ -198,13 +210,13 @@
         d.className = 'cell home-' + color;
         d.style.left = (cell[1] * CELL) + '%';
         d.style.top = (cell[0] * CELL) + '%';
-        boardEl.appendChild(d);
+        furniture.appendChild(d);
       });
     });
     // Center
     var center = document.createElement('div');
     center.className = 'center';
-    boardEl.appendChild(center);
+    furniture.appendChild(center);
     // Base spot circles
     L.COLORS.forEach(function (color) {
       L.BASE_SPOTS[color].forEach(function (cell) {
@@ -216,9 +228,13 @@
         var p = cellPos(cell[0], cell[1]);
         s.style.left = p.left + '%';
         s.style.top = p.top + '%';
-        boardEl.appendChild(s);
+        furniture.appendChild(s);
       });
     });
+    // Particle layer (above the furniture plane, below/around tokens in 3D)
+    fxLayer = document.createElement('div');
+    fxLayer.id = 'fx-layer';
+    boardEl.appendChild(fxLayer);
   }
 
   // entries: [{ color, text, active }] — sets each base's label; inactive bases grey out.
@@ -242,11 +258,23 @@
 
   function buildTokens(playerColors) {
     tokenEls = [];
+    shadowEls = [];
+    var furniture = boardEl.querySelector('.board-furniture');
     for (var p = 0; p < playerColors.length; p++) {
       tokenEls.push([]);
+      shadowEls.push([]);
       for (var t = 0; t < 4; t++) {
+        // Flat contact shadow on the board plane (stays put while token hops).
+        var sh = document.createElement('div');
+        sh.className = 'token-shadow';
+        if (furniture) furniture.appendChild(sh);
+        shadowEls[p].push(sh);
+        // 3D token: outer positions + counter-rotates, inner body is the glossy piece.
         var el = document.createElement('div');
         el.className = 'token token-' + playerColors[p];
+        var body = document.createElement('div');
+        body.className = 'token-body';
+        el.appendChild(body);
         el.dataset.player = p;
         el.dataset.token = t;
         el.addEventListener('click', onTokenTap);
@@ -297,18 +325,27 @@
         var el = tokenEls[item.p][item.t];
         if (!el) return;
         var o = offs[i % offs.length];
-        el.style.left = (item.xy.left + o[1] * CELL) + '%';
-        el.style.top = (item.xy.top + o[0] * CELL) + '%';
+        var lx = item.xy.left + o[1] * CELL;
+        var ty = item.xy.top + o[0] * CELL;
+        el.style.left = lx + '%';
+        el.style.top = ty + '%';
         var size = g.length > 1 ? CELL * 0.6 : CELL * 0.82;
         el.style.width = size + '%';
         el.style.height = size + '%';
+        var sh = shadowEls[item.p] && shadowEls[item.p][item.t];
+        if (sh) {
+          sh.style.left = lx + '%';
+          sh.style.top = (ty + CELL * 0.16) + '%';
+          sh.style.width = (size * 1.08) + '%';
+          sh.style.height = (size * 0.52) + '%';
+        }
         var isMovable = movable && movable.player === item.p && movable.tokens.indexOf(item.t) !== -1;
         el.classList.toggle('movable', !!isMovable);
       });
     });
   }
 
-  // ---------- Dice ----------
+  // ---------- Dice: real CSS 3D cube ----------
   var PIPS = {
     1: [[50, 50]],
     2: [[28, 28], [72, 72]],
@@ -317,34 +354,95 @@
     5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
     6: [[28, 25], [72, 25], [28, 50], [72, 50], [28, 75], [72, 75]]
   };
+  // Cube rotation that brings each face to the front (opposites sum to 7).
+  var FACE_ROT = { 1: [0, 0], 6: [0, 180], 3: [0, -90], 4: [0, 90], 5: [-90, 0], 2: [90, 0] };
+  var DICE_TILT_X = -12, DICE_TILT_Y = 16; // presentation tilt so top/side faces peek
   var diceEl = $('dice');
-  function drawDice(value) {
+  var diceCube = null, diceShadowEl = null;
+  var diceRX = 0, diceRY = 0, diceBusy = false;
+
+  function diceTransform(rx, ry) { return 'rotateX(' + rx + 'deg) rotateY(' + ry + 'deg)'; }
+
+  function buildDice() {
     diceEl.innerHTML = '';
-    (PIPS[value] || []).forEach(function (xy) {
-      var pip = document.createElement('div');
-      pip.className = 'pip';
-      pip.style.left = xy[0] + '%';
-      pip.style.top = xy[1] + '%';
-      diceEl.appendChild(pip);
+    diceShadowEl = document.createElement('div');
+    diceShadowEl.className = 'dice-shadow';
+    diceEl.appendChild(diceShadowEl);
+    diceCube = document.createElement('div');
+    diceCube.className = 'dice-cube';
+    [1, 2, 3, 4, 5, 6].forEach(function (v) {
+      var f = document.createElement('div');
+      f.className = 'dice-face face-' + v;
+      (PIPS[v] || []).forEach(function (xy) {
+        var pip = document.createElement('div');
+        pip.className = 'pip';
+        pip.style.left = xy[0] + '%';
+        pip.style.top = xy[1] + '%';
+        f.appendChild(pip);
+      });
+      diceCube.appendChild(f);
     });
+    diceEl.appendChild(diceCube);
+    drawDice(6);
   }
+
+  // Show a face instantly (state sync / init). No-op while a tumble is running.
+  function drawDice(value) {
+    if (!diceCube || diceBusy) return;
+    var f = FACE_ROT[value] || FACE_ROT[6];
+    diceRX = f[0] + DICE_TILT_X;
+    diceRY = f[1] + DICE_TILT_Y;
+    diceCube.style.transform = diceTransform(diceRX, diceRY);
+  }
+
+  // Tumble the cube in 3D (multi-spin + hop + shadow) and land on the rolled face.
   function animateDice(finalValue, done) {
-    var ticks = 0;
-    diceEl.classList.add('rolling');
     SFX.roll();
-    var iv = setInterval(function () {
-      drawDice(1 + Math.floor(Math.random() * 6));
-      ticks++;
-      if (ticks >= 8) {
-        clearInterval(iv);
-        diceEl.classList.remove('rolling');
-        drawDice(finalValue);
-        if (finalValue === 6) SFX.six();
-        if (done) done();
+    if (!diceCube) { if (done) done(); return; }
+    diceBusy = true;
+    var f = FACE_ROT[finalValue] || FACE_ROT[6];
+    var tx = f[0] + DICE_TILT_X, ty = f[1] + DICE_TILT_Y;
+    // Always spin forward at least two full turns on both axes.
+    var rx = tx + 360 * Math.ceil((diceRX + 720 - tx) / 360);
+    var ry = ty + 360 * Math.ceil((diceRY + 720 - ty) / 360);
+    var from = diceTransform(diceRX, diceRY);
+    var to = diceTransform(rx, ry);
+    diceRX = rx;
+    diceRY = ry;
+    diceCube.style.transform = to;
+    var anim = diceCube.animate([
+      { transform: from },
+      { transform: to }
+    ], { duration: 700, easing: 'cubic-bezier(.15,.85,.25,1)' });
+    try {
+      diceEl.animate([
+        { transform: 'translateY(0px)' },
+        { transform: 'translateY(-16px)', offset: 0.35 },
+        { transform: 'translateY(0px)', offset: 0.7 },
+        { transform: 'translateY(-5px)', offset: 0.85 },
+        { transform: 'translateY(0px)' }
+      ], { duration: 700, easing: 'ease-out' });
+      if (diceShadowEl) diceShadowEl.animate([
+        { transform: 'translateX(-50%) scale(1)', opacity: 1 },
+        { transform: 'translateX(-50%) scale(0.6)', opacity: 0.5, offset: 0.35 },
+        { transform: 'translateX(-50%) scale(1)', opacity: 1, offset: 0.7 },
+        { transform: 'translateX(-50%) scale(0.85)', opacity: 0.8, offset: 0.85 },
+        { transform: 'translateX(-50%) scale(1)', opacity: 1 }
+      ], { duration: 700, easing: 'ease-out' });
+    } catch (e) {}
+    anim.onfinish = function () {
+      diceBusy = false;
+      if (finalValue === 6) {
+        SFX.six();
+        diceEl.classList.remove('six-flash');
+        void diceEl.offsetWidth; // restart the ring animation
+        diceEl.classList.add('six-flash');
+        setTimeout(function () { diceEl.classList.remove('six-flash'); }, 600);
       }
-    }, 75);
+      if (done) done();
+    };
   }
-  drawDice(6);
+  buildDice();
 
   // ---------- Shared game-screen helpers ----------
   var msgEl = $('game-message');
@@ -362,10 +460,77 @@
   }
   function setDiceEnabled(on) { diceEl.classList.toggle('disabled', !on); }
 
+  // ---------- Particles (lightweight, capped, transform/opacity only) ----------
+  var fxAlive = 0;
+  var FX_CAP = 30;
+  function spawnFx(xPct, yPct, opts) {
+    if (!fxLayer || fxAlive >= FX_CAP) return;
+    fxAlive++;
+    var d = document.createElement('div');
+    d.className = opts.ghost ? 'fx-ghost' : 'fx-particle';
+    var size = opts.size || 8;
+    d.style.width = size + 'px';
+    d.style.height = size + 'px';
+    d.style.left = xPct + '%';
+    d.style.top = yPct + '%';
+    d.style.background = opts.color;
+    fxLayer.appendChild(d);
+    var ang = Math.random() * Math.PI * 2;
+    var dist = opts.ghost ? 0 : (14 + Math.random() * 26);
+    var dx = Math.cos(ang) * dist;
+    var dy = Math.sin(ang) * dist * 0.7;
+    var dz = opts.ghost ? 2 : (10 + Math.random() * 22);
+    var dur = opts.ghost ? 320 : (420 + Math.random() * 260);
+    var anim = d.animate([
+      { transform: 'translate(-50%,-50%) translateZ(6px) scale(1)', opacity: opts.ghost ? 0.35 : 1 },
+      { transform: 'translate(calc(-50% + ' + dx.toFixed(1) + 'px), calc(-50% + ' + dy.toFixed(1) + 'px)) translateZ(' + dz.toFixed(1) + 'px) scale(' + (opts.ghost ? 0.4 : 0.2) + ')', opacity: 0 }
+    ], { duration: dur, easing: 'cubic-bezier(.2,.7,.3,1)' });
+    anim.onfinish = function () { d.remove(); fxAlive--; };
+  }
+  function burst(xPct, yPct, color, n) {
+    for (var i = 0; i < n; i++) spawnFx(xPct, yPct, { color: color, size: 5 + Math.random() * 6 });
+  }
+  function trailGhost(xPct, yPct, color) {
+    spawnFx(xPct, yPct, { color: COLOR_HEX[color], size: 13, ghost: true });
+  }
+
+  // ---------- Token 3D motion helpers ----------
+  var TILT = 20; // matches --tilt in CSS
+  var TOKEN_LIFT = 5; // px above the board plane (matches .token transform in CSS)
+  function tokenTF(z) {
+    return 'translate(-50%,-50%) translateZ(' + (TOKEN_LIFT + z) + 'px) rotateX(' + (-TILT) + 'deg)';
+  }
+  function hopToken(el, sh, height, dur) {
+    try {
+      el.animate([
+        { transform: tokenTF(0) },
+        { transform: tokenTF(height), offset: 0.45 },
+        { transform: tokenTF(0) }
+      ], { duration: dur, easing: 'ease-out' });
+      if (sh) sh.animate([
+        { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 },
+        { transform: 'translate(-50%,-50%) scale(0.72)', opacity: 0.55, offset: 0.45 },
+        { transform: 'translate(-50%,-50%) scale(1)', opacity: 1 }
+      ], { duration: dur, easing: 'ease-out' });
+    } catch (e) {}
+  }
+  function squashToken(el) {
+    var body = el.querySelector('.token-body');
+    if (!body) return;
+    try {
+      body.animate([
+        { transform: 'scale(1.18, 0.78)' },
+        { transform: 'scale(0.94, 1.1)', offset: 0.45 },
+        { transform: 'scale(1, 1)' }
+      ], { duration: 170, easing: 'ease-out' });
+    } catch (e) {}
+  }
+
   // Animate one token stepwise from one progress to another (visual only).
-  // Leaving base (fromProg === -1) slides the token to its start square.
+  // Leaving base (fromProg === -1) hops the token out to its start square.
   function animateTokenPath(color, playerIdx, tokenIdx, fromProg, toProg, done) {
     var el = tokenEls[playerIdx][tokenIdx];
+    var sh = shadowEls[playerIdx] && shadowEls[playerIdx][tokenIdx];
     if (!el || toProg < fromProg) {
       if (done) done();
       return;
@@ -375,6 +540,9 @@
       var xy = tokenXY(color, tokenIdx, toProg);
       el.style.left = xy.left + '%';
       el.style.top = xy.top + '%';
+      if (sh) { sh.style.left = xy.left + '%'; sh.style.top = (xy.top + CELL * 0.16) + '%'; }
+      hopToken(el, sh, 24, 260);
+      setTimeout(function () { squashToken(el); }, 200);
       if (done) setTimeout(done, 260);
       return;
     }
@@ -384,10 +552,15 @@
     }
     var step = fromProg;
     (function next() {
+      var prevXY = tokenXY(color, tokenIdx, step);
       step++;
+      trailGhost(prevXY.left, prevXY.top, color);
       var xy2 = tokenXY(color, tokenIdx, step);
       el.style.left = xy2.left + '%';
       el.style.top = xy2.top + '%';
+      if (sh) { sh.style.left = xy2.left + '%'; sh.style.top = (xy2.top + CELL * 0.16) + '%'; }
+      hopToken(el, sh, 15, 190);
+      setTimeout(function () { squashToken(el); }, 130);
       SFX.step();
       if (step < toProg) setTimeout(next, 190);
       else if (done) setTimeout(done, 190);
@@ -431,6 +604,7 @@
     ul.innerHTML = '';
     ranks.forEach(function (r, i) {
       var li = document.createElement('li');
+      li.style.animationDelay = (i * 90) + 'ms';
       var dot = document.createElement('span');
       dot.className = 'turn-dot';
       dot.style.background = COLOR_HEX[r.color];
@@ -593,21 +767,32 @@
     animateTokenPath(color, playerIdx, tokenIdx, from, to, function () {
       if (!local) return;
       var ev = L.applyMove(s, tokenIdx);
-      // Captured tokens slide back to base (slower transition).
+      // Captured tokens spin + arc back to base (slower transition).
       var capturedEls = (ev.captured || []).map(function (c) { return tokenEls[c.player][c.token]; });
+      var capturedShadows = (ev.captured || []).map(function (c) { return shadowEls[c.player] && shadowEls[c.player][c.token]; });
       capturedEls.forEach(function (el) { if (el) el.classList.add('returning'); });
+      capturedShadows.forEach(function (el) { if (el) el.classList.add('returning'); });
       renderTokens(s, null);
       if (capturedEls.length) {
         SFX.capture();
+        var landXY = tokenXY(color, tokenIdx, to);
+        burst(landXY.left, landXY.top, COLOR_HEX[color], 12);
         setTimeout(function () {
           capturedEls.forEach(function (el) { if (el) el.classList.remove('returning'); });
+          capturedShadows.forEach(function (el) { if (el) el.classList.remove('returning'); });
         }, 560);
       }
-      if (ev.finishedToken) SFX.home();
+      if (ev.finishedToken) {
+        SFX.home();
+        var homeXY = tokenXY(color, tokenIdx, L.FINISH);
+        burst(homeXY.left, homeXY.top, '#ffd75e', 6);
+        burst(homeXY.left, homeXY.top, COLOR_HEX[color], 6);
+      }
       local.busy = false;
       var note = describeEvent(ev, local.names);
       if (note) setMessage(note);
       if (ev.winner !== null) {
+        burst(50, 50, COLOR_HEX[color], 16);
         later(function () { showWinner(s, local.names); }, 700);
         return;
       }
@@ -823,13 +1008,23 @@
       if (typeof prevProg === 'number' && prevProg !== lm.to) {
         animated = true;
         var capturedEls = (lm.captured || []).map(function (c) { return tokenEls[c.player][c.token]; });
+        var capturedShadows = (lm.captured || []).map(function (c) { return shadowEls[c.player] && shadowEls[c.player][c.token]; });
         capturedEls.forEach(function (el) { if (el) el.classList.add('returning'); });
+        capturedShadows.forEach(function (el) { if (el) el.classList.add('returning'); });
         renderTokens(game, movable); // set final positions first (captures slide back)
         if (capturedEls.length) {
           SFX.capture();
+          var landXY = tokenXY(game.players[lm.player].color, lm.token, lm.to);
+          burst(landXY.left, landXY.top, COLOR_HEX[game.players[lm.player].color], 12);
           setTimeout(function () {
             capturedEls.forEach(function (el) { if (el) el.classList.remove('returning'); });
+            capturedShadows.forEach(function (el) { if (el) el.classList.remove('returning'); });
           }, 560);
+        }
+        if (lm.finishedToken) {
+          var homeXY = tokenXY(game.players[lm.player].color, lm.token, L.FINISH);
+          burst(homeXY.left, homeXY.top, '#ffd75e', 6);
+          burst(homeXY.left, homeXY.top, COLOR_HEX[game.players[lm.player].color], 6);
         }
         // rewind mover visually, then animate
         var el = tokenEls[lm.player][lm.token];
