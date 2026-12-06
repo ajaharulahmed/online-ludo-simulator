@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Online Ludo Simulator</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+
+<!-- Home -->
+<section id="screen-home" class="screen">
+  <div class="home-inner">
+    <img class="home-logo" src="logo.svg" alt="Online Ludo Simulator">
+    <button id="btn-play" class="btn btn-primary btn-big">Play</button>
+    <p class="home-sub">Four players. Roll a 6 to start, capture rivals, race all four tokens home.</p>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<!-- Mode -->
+<section id="screen-mode" class="screen hidden">
+  <header class="topbar">
+    <button class="btn btn-ghost" data-back="screen-home">Back</button>
+    <span class="topbar-title">Choose mode</span>
+    <span class="topbar-spacer"></span>
+  </header>
+  <div class="mode-inner">
+    <button id="btn-mode-computer" class="btn btn-mode">
+      <span class="mode-name">Play with Computer</span>
+      <span class="mode-desc">You against three computer players</span>
+    </button>
+    <button id="btn-mode-friends" class="btn btn-mode">
+      <span class="mode-name">Play with Friends</span>
+      <span class="mode-desc">Share a code, play from anywhere</span>
+    </button>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<!-- Friends: create or join -->
+<section id="screen-friends" class="screen hidden">
+  <header class="topbar">
+    <button class="btn btn-ghost" data-back="screen-mode">Back</button>
+    <span class="topbar-title">Play with Friends</span>
+    <span class="topbar-spacer"></span>
+  </header>
+  <div class="friends-inner">
+    <label class="field-label" for="input-name">Your name</label>
+    <input id="input-name" class="text-input" type="text" maxlength="20" placeholder="Player" autocomplete="off">
+    <button id="btn-create-room" class="btn btn-primary btn-big">Create Room</button>
+    <div class="divider"><span>or</span></div>
+    <label class="field-label" for="input-code">Room code</label>
+    <input id="input-code" class="text-input code-input" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit code" autocomplete="off">
+    <button id="btn-join-room" class="btn btn-big">Join Room</button>
+    <p id="friends-error" class="error-text hidden"></p>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<!-- Room lobby -->
+<section id="screen-room" class="screen hidden">
+  <header class="topbar">
+    <button class="btn btn-ghost" id="btn-leave-room">Leave</button>
+    <span class="topbar-title">Room</span>
+    <span class="topbar-spacer"></span>
+  </header>
+  <div class="room-inner">
+    <p class="field-label">Share this code with your friends</p>
+    <div id="room-code" class="room-code">------</div>
+    <button id="btn-share-code" class="btn">Share Code</button>
+    <p class="field-label players-label">Players</p>
+    <ul id="room-players" class="player-list"></ul>
+    <button id="btn-start-game" class="btn btn-primary btn-big hidden">Start Game</button>
+    <p id="room-waiting" class="hint-text">Waiting for the host to start the game</p>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<!-- Game -->
+<section id="screen-game" class="screen hidden">
+  <header class="topbar">
+    <button class="btn btn-ghost" id="btn-quit-game">Quit</button>
+    <span class="topbar-title">Online Ludo Simulator</span>
+    <span class="topbar-spacer"></span>
+  </header>
+  <div id="turn-bar" class="turn-bar">
+    <span id="turn-dot" class="turn-dot"></span>
+    <span id="turn-text">Your turn</span>
+  </div>
+  <div id="board-wrap" class="board-wrap">
+    <div id="board" class="board"></div>
+  </div>
+  <div class="game-controls">
+    <div id="dice" class="dice" role="button" aria-label="Roll dice"></div>
+    <p id="game-message" class="game-message">Tap the dice to roll</p>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<!-- Winner -->
+<section id="screen-winner" class="screen hidden">
+  <div class="winner-inner">
+    <p class="winner-label">Winner</p>
+    <div class="winner-name-row">
+      <span id="winner-dot" class="turn-dot"></span>
+      <span id="winner-name">Red</span>
+    </div>
+    <p class="field-label players-label">Final ranks</p>
+    <ul id="winner-ranks" class="player-list"></ul>
+    <button id="btn-play-again" class="btn btn-primary btn-big">Play Again</button>
+    <button id="btn-winner-home" class="btn btn-big">Home</button>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<script src="js/game-logic.js"></script>
+<script src="js/multiplayer-client.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Online Ludo Simulator logo">
+  <rect width="640" height="360" fill="#17181c"/>
+  <!-- Icon: mini Ludo board with dice -->
+  <g transform="translate(48,48)">
+    <rect x="0" y="0" width="264" height="264" rx="28" fill="#ffffff"/>
+    <!-- four home bases -->
+    <rect x="14" y="14" width="104" height="104" rx="14" fill="#e63946"/>
+    <rect x="146" y="14" width="104" height="104" rx="14" fill="#2a9d4a"/>
+    <rect x="146" y="146" width="104" height="104" rx="14" fill="#f4b41a"/>
+    <rect x="14" y="146" width="104" height="104" rx="14" fill="#2f6fd0"/>
+    <!-- base token circles -->
+    <circle cx="42" cy="42" r="13" fill="#ffffff"/>
+    <circle cx="90" cy="42" r="13" fill="#ffffff"/>
+    <circle cx="42" cy="90" r="13" fill="#ffffff"/>
+    <circle cx="90" cy="90" r="13" fill="#ffffff"/>
+    <circle cx="174" cy="42" r="13" fill="#ffffff"/>
+    <circle cx="222" cy="42" r="13" fill="#ffffff"/>
+    <circle cx="174" cy="90" r="13" fill="#ffffff"/>
+    <circle cx="222" cy="90" r="13" fill="#ffffff"/>
+    <circle cx="174" cy="174" r="13" fill="#ffffff"/>
+    <circle cx="222" cy="174" r="13" fill="#ffffff"/>
+    <circle cx="174" cy="222" r="13" fill="#ffffff"/>
+    <circle cx="222" cy="222" r="13" fill="#ffffff"/>
+    <circle cx="42" cy="174" r="13" fill="#ffffff"/>
+    <circle cx="90" cy="174" r="13" fill="#ffffff"/>
+    <circle cx="42" cy="222" r="13" fill="#ffffff"/>
+    <circle cx="90" cy="222" r="13" fill="#ffffff"/>
+    <!-- center -->
+    <polygon points="132,110 154,132 132,154 110,132" fill="#17181c"/>
+    <!-- dice -->
+    <g transform="translate(196,196) rotate(12)">
+      <rect x="-34" y="-34" width="68" height="68" rx="14" fill="#ffffff" stroke="#17181c" stroke-width="5"/>
+      <circle cx="-17" cy="-17" r="8" fill="#17181c"/>
+      <circle cx="17" cy="-17" r="8" fill="#17181c"/>
+      <circle cx="0" cy="0" r="8" fill="#17181c"/>
+      <circle cx="-17" cy="17" r="8" fill="#17181c"/>
+      <circle cx="17" cy="17" r="8" fill="#17181c"/>
+    </g>
+  </g>
+  <!-- Wordmark -->
+  <text x="348" y="140" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="600" fill="#ffffff">Online Ludo</text>
+  <text x="348" y="192" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="600" fill="#ffffff">Simulator</text>
+  <text x="348" y="238" font-family="Segoe UI, Arial, sans-serif" font-size="21" fill="#a7abb3">Play with friends, anywhere</text>
+  <text x="348" y="300" font-family="Segoe UI, Arial, sans-serif" font-size="19" fill="#a7abb3">Created by Plibex Mood</text>
+</svg>
