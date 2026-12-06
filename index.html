@@ -10,11 +10,23 @@
 </head>
 <body>
 
+<!-- Intro splash -->
+<section id="screen-intro" class="screen">
+  <div class="intro-inner">
+    <img class="intro-logo" src="logo.svg" alt="Online Ludo Simulator">
+    <h1 class="intro-title">Online Ludo Simulator</h1>
+    <p class="intro-credit">Created by Plibex Mood</p>
+    <p class="intro-hint">Tap to continue</p>
+  </div>
+</section>
+
 <!-- Home -->
-<section id="screen-home" class="screen">
+<section id="screen-home" class="screen hidden">
   <div class="home-inner">
     <img class="home-logo" src="logo.svg" alt="Online Ludo Simulator">
     <button id="btn-play" class="btn btn-primary btn-big">Play</button>
+    <button id="btn-howto-home" class="btn">How to Play</button>
+    <button id="btn-sound-home" class="btn btn-ghost sound-toggle" type="button">Sound: On</button>
     <p class="home-sub">Four players. Roll a 6 to start, capture rivals, race all four tokens home.</p>
   </div>
   <footer class="credit">Created by Plibex Mood</footer>
@@ -28,14 +40,65 @@
     <span class="topbar-spacer"></span>
   </header>
   <div class="mode-inner">
+    <p class="field-label">Players</p>
+    <div class="count-toggle" id="count-toggle" role="group" aria-label="Number of players">
+      <button type="button" data-count="2">2</button>
+      <button type="button" data-count="3">3</button>
+      <button type="button" data-count="4" class="sel">4</button>
+    </div>
+    <p class="field-label">Your colour (Computer mode)</p>
+    <div class="color-picker" id="color-picker" role="group" aria-label="Your colour">
+      <button type="button" data-color="red" class="color-dot sel" aria-label="Red"></button>
+      <button type="button" data-color="green" class="color-dot" aria-label="Green"></button>
+      <button type="button" data-color="yellow" class="color-dot" aria-label="Yellow"></button>
+      <button type="button" data-color="blue" class="color-dot" aria-label="Blue"></button>
+    </div>
+    <label class="quick-row" for="quick-toggle">
+      <span>
+        <span class="quick-name">Quick mode</span>
+        <span class="quick-desc">First to get 1 token home wins</span>
+      </span>
+      <input type="checkbox" id="quick-toggle" class="quick-check">
+    </label>
     <button id="btn-mode-computer" class="btn btn-mode">
       <span class="mode-name">Play with Computer</span>
-      <span class="mode-desc">You against three computer players</span>
+      <span class="mode-desc">You against computer players</span>
+    </button>
+    <button id="btn-mode-local" class="btn btn-mode">
+      <span class="mode-name">Play with Friends — Same Screen</span>
+      <span class="mode-desc">2–4 players, one phone, take turns</span>
     </button>
     <button id="btn-mode-friends" class="btn btn-mode">
-      <span class="mode-name">Play with Friends</span>
+      <span class="mode-name">Play with Friends — Online</span>
       <span class="mode-desc">Share a code, play from anywhere</span>
     </button>
+    <button id="btn-howto-mode" class="btn">How to Play</button>
+  </div>
+  <footer class="credit">Created by Plibex Mood</footer>
+</section>
+
+<!-- How to play -->
+<section id="screen-rules" class="screen hidden">
+  <header class="topbar">
+    <button class="btn btn-ghost" id="btn-rules-back">Back</button>
+    <span class="topbar-title">How to Play</span>
+    <span class="topbar-spacer"></span>
+  </header>
+  <div class="rules-inner">
+    <h2 class="rules-h">Goal</h2>
+    <p class="rules-p">Race all 4 of your tokens around the board and into the centre before everyone else. In Quick mode, the first player to get just 1 token home wins.</p>
+    <h2 class="rules-h">Starting</h2>
+    <p class="rules-p">Your tokens begin in your coloured base. Roll a <strong>6</strong> to bring a token out onto your start square.</p>
+    <h2 class="rules-h">Moving</h2>
+    <p class="rules-p">Tap the dice to roll, then tap one of your glowing tokens to move it that many squares. A token needs the <strong>exact roll</strong> to enter the centre — overshooting is not allowed.</p>
+    <h2 class="rules-h">Capturing</h2>
+    <p class="rules-p">Land on a rival's token to capture it — it goes back to its base. Capturing gives you an <strong>extra turn</strong>.</p>
+    <h2 class="rules-h">Safe squares</h2>
+    <p class="rules-p">Star squares and start squares are safe — tokens there cannot be captured.</p>
+    <h2 class="rules-h">Extra turns &amp; the three-6s rule</h2>
+    <p class="rules-p">Rolling a 6, capturing a token, or bringing a token home gives an extra turn. But three 6s in a row forfeits your turn.</p>
+    <h2 class="rules-h">Whose turn?</h2>
+    <p class="rules-p">The glowing base, the coloured dice, and the bar above the board always show whose turn it is. Each base is labelled with its player and colour.</p>
   </div>
   <footer class="credit">Created by Plibex Mood</footer>
 </section>
@@ -84,7 +147,7 @@
   <header class="topbar">
     <button class="btn btn-ghost" id="btn-quit-game">Quit</button>
     <span class="topbar-title">Online Ludo Simulator</span>
-    <span class="topbar-spacer"></span>
+    <button class="btn btn-ghost sound-toggle" id="btn-sound-game" type="button">Sound: On</button>
   </header>
   <div id="turn-bar" class="turn-bar">
     <span id="turn-dot" class="turn-dot"></span>
@@ -102,6 +165,7 @@
 
 <!-- Winner -->
 <section id="screen-winner" class="screen hidden">
+  <div id="confetti" class="confetti" aria-hidden="true"></div>
   <div class="winner-inner">
     <p class="winner-label">Winner</p>
     <div class="winner-name-row">

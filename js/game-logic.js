@@ -61,14 +61,31 @@
     blue: [[10, 1], [10, 4], [13, 1], [13, 4]]
   };
 
-  function createGame(playerCount) {
+  // playerCount: 2..4. colors: optional array of color names (length = playerCount,
+  // unique) — defaults to the first playerCount colors in board order. winTokens:
+  // how many finished tokens win the game (4 = classic, 1 = quick mode).
+  function createGame(playerCount, colors, winTokens) {
     if (playerCount < 2 || playerCount > 4) {
       throw new Error('playerCount must be 2..4');
+    }
+    var cols = colors || COLORS.slice(0, playerCount);
+    if (!Array.isArray(cols) || cols.length !== playerCount) {
+      throw new Error('colors must list one color per player');
+    }
+    var seenCols = {};
+    cols.forEach(function (c) {
+      if (COLORS.indexOf(c) === -1) throw new Error('unknown color: ' + c);
+      if (seenCols[c]) throw new Error('duplicate color: ' + c);
+      seenCols[c] = true;
+    });
+    var need = winTokens == null ? TOKENS_PER_PLAYER : winTokens;
+    if (need < 1 || need > TOKENS_PER_PLAYER) {
+      throw new Error('winTokens must be 1..4');
     }
     var players = [];
     for (var i = 0; i < playerCount; i++) {
       players.push({
-        color: COLORS[i],
+        color: cols[i],
         tokens: [-1, -1, -1, -1]
       });
     }
@@ -77,8 +94,11 @@
       turn: 0,          // index into players
       dice: null,       // last rolled value, null when waiting for a roll
       phase: 'roll',    // 'roll' | 'move' | 'over'
-      winner: null,     // player index once someone finishes all 4 tokens
-      moveCount: 0
+      winner: null,     // player index once someone reaches winTokens finished tokens
+      moveCount: 0,
+      winTokens: need,  // finished tokens required to win (4 classic, 1 quick)
+      sixStreak: 0,     // consecutive 6s rolled by the current player this turn chain
+      forfeit: false    // true after three consecutive 6s: no move, caller must skipTurn
     };
   }
 
@@ -111,6 +131,7 @@
   }
 
   function movableTokens(state, playerIdx, dice) {
+    if (state.forfeit) return []; // three consecutive 6s: turn is forfeited
     var out = [];
     var tokens = state.players[playerIdx].tokens;
     for (var i = 0; i < TOKENS_PER_PLAYER; i++) {
@@ -122,11 +143,19 @@
   // Roll the dice for the current player. rng: () => float in [0,1). Returns the value.
   // Sets state.dice and state.phase = 'move'. Caller checks movableTokens; if empty,
   // caller should call skipTurn(state) after showing the roll.
+  // Three consecutive 6s forfeit the turn: state.forfeit is set and movableTokens
+  // returns [] until skipTurn is called.
   function rollDice(state, rng) {
     if (state.phase !== 'roll') throw new Error('not waiting for a roll');
     var value = 1 + Math.floor((rng || Math.random)() * 6);
     state.dice = value;
     state.phase = 'move';
+    if (value === 6) {
+      state.sixStreak = (state.sixStreak || 0) + 1;
+      if (state.sixStreak >= 3) state.forfeit = true;
+    } else {
+      state.sixStreak = 0;
+    }
     return value;
   }
 
@@ -134,6 +163,7 @@
   // { from, to, captured: [{player, token}], finishedToken, extraTurn, winner }
   function applyMove(state, tokenIdx) {
     if (state.phase !== 'move') throw new Error('not waiting for a move');
+    if (state.forfeit) throw new Error('turn forfeited (three consecutive 6s)');
     var playerIdx = state.turn;
     var player = state.players[playerIdx];
     var dice = state.dice;
@@ -162,7 +192,8 @@
 
     var finishedToken = to === FINISH;
     var winner = null;
-    if (player.tokens.every(function (x) { return x === FINISH; })) {
+    var finishedCount = player.tokens.filter(function (x) { return x === FINISH; }).length;
+    if (finishedCount >= (state.winTokens || TOKENS_PER_PLAYER)) {
       winner = playerIdx;
       state.winner = playerIdx;
       state.phase = 'over';
@@ -172,7 +203,10 @@
     state.dice = null;
     if (winner === null) {
       state.phase = 'roll';
-      if (!extraTurn) state.turn = (state.turn + 1) % state.players.length;
+      if (!extraTurn) {
+        state.turn = (state.turn + 1) % state.players.length;
+        state.sixStreak = 0;
+      }
     }
 
     return {
@@ -188,11 +222,13 @@
     };
   }
 
-  // Pass the turn without moving (no legal move, or player idle).
+  // Pass the turn without moving (no legal move, three-6s forfeit, or player idle).
   function skipTurn(state) {
     if (state.phase === 'over') return;
     state.dice = null;
     state.phase = 'roll';
+    state.forfeit = false;
+    state.sixStreak = 0;
     state.turn = (state.turn + 1) % state.players.length;
   }
 

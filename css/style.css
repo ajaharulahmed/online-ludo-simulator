@@ -282,6 +282,10 @@ html, body {
   z-index: 3;
   cursor: default;
 }
+.token.returning {
+  transition: left 520ms ease-in, top 520ms ease-in;
+  z-index: 5;
+}
 .token::after {
   content: "";
   position: absolute;
@@ -316,17 +320,24 @@ html, body {
   height: 64px;
   flex: none;
   background: #ffffff;
+  border: 4px solid var(--dice-color, #ffffff);
   border-radius: 14px;
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4);
   cursor: pointer;
 }
 .dice.disabled { opacity: 0.55; cursor: default; }
+.dice.rolling { animation: diceShake 90ms linear infinite; }
+@keyframes diceShake {
+  0% { transform: rotate(-9deg) scale(1.04); }
+  50% { transform: rotate(8deg) scale(0.97); }
+  100% { transform: rotate(-9deg) scale(1.04); }
+}
 .dice .pip {
   position: absolute;
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  background: #17181c;
+  background: var(--dice-color, #17181c);
   transform: translate(-50%, -50%);
 }
 .game-message { color: var(--text-2); line-height: 1.45; }
@@ -342,5 +353,170 @@ html, body {
   font-size: 32px;
   font-weight: 600;
   margin-bottom: 8px;
+  animation: winnerBounce 700ms ease-in-out 3;
+}
+@keyframes winnerBounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  40% { transform: translateY(-8px) scale(1.05); }
+  70% { transform: translateY(2px) scale(0.99); }
 }
 .winner-inner .player-list { text-align: left; margin-bottom: 12px; }
+.winner-inner .player-list li:first-child {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+/* Confetti (winner celebration) */
+.confetti {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 40;
+}
+.confetti-piece {
+  position: absolute;
+  top: -16px;
+  width: 9px;
+  height: 14px;
+  border-radius: 2px;
+  opacity: 0;
+  animation-name: confettiFall;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes confettiFall {
+  0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(105vh) rotate(560deg); opacity: 0; }
+}
+
+/* Intro splash */
+.intro-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 0;
+  text-align: center;
+  animation: introIn 600ms ease both;
+}
+@keyframes introIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.intro-logo { width: min(80vw, 400px); height: auto; border-radius: 16px; }
+.intro-title { font-size: 30px; font-weight: 700; }
+.intro-credit { font-size: 17px; font-weight: 600; color: var(--accent); }
+.intro-hint { font-size: 13px; color: var(--text-2); margin-top: 10px; }
+
+/* Mode screen selectors */
+.count-toggle {
+  display: flex;
+  gap: 8px;
+}
+.count-toggle button {
+  flex: 1;
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  font-size: 18px;
+  border-radius: 10px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.count-toggle button.sel {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1c1503;
+}
+.color-picker {
+  display: flex;
+  gap: 14px;
+  padding: 2px 2px 4px;
+}
+.color-dot {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid transparent;
+  cursor: pointer;
+  padding: 0;
+}
+.color-dot[data-color="red"] { background: var(--red); }
+.color-dot[data-color="green"] { background: var(--green); }
+.color-dot[data-color="yellow"] { background: var(--yellow); }
+.color-dot[data-color="blue"] { background: var(--blue); }
+.color-dot.sel {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px #ffffff;
+}
+.quick-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+}
+.quick-name { display: block; font-weight: 600; }
+.quick-desc { display: block; font-size: 13px; color: var(--text-2); margin-top: 2px; }
+.quick-check {
+  width: 26px;
+  height: 26px;
+  flex: none;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Rules screen */
+.rules-inner {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0 24px;
+  overflow-y: auto;
+}
+.rules-h { font-size: 17px; font-weight: 700; margin-top: 12px; }
+.rules-p { color: var(--text-2); line-height: 1.55; font-size: 15px; }
+.rules-p strong { color: var(--text); }
+
+/* Base labels, turn pulse, inactive bases */
+.base-label {
+  position: absolute;
+  top: 4%;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 94%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(23, 24, 28, 0.62);
+  color: #ffffff;
+  font-size: clamp(9px, 2.7vw, 13px);
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  z-index: 2;
+  pointer-events: none;
+}
+.base.turn { animation: basePulse 900ms ease-in-out infinite; z-index: 1; }
+@keyframes basePulse {
+  0%, 100% { box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.95); }
+  50% { box-shadow: inset 0 0 0 7px rgba(255, 255, 255, 0.95); }
+}
+.base.inactive { filter: grayscale(1); opacity: 0.42; }
+.base.inactive .base-label { display: none; }
+
+.sound-toggle { white-space: nowrap; }

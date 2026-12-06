@@ -25,6 +25,60 @@
     try { if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred(kind || 'light'); } catch (e) {}
   }
 
+  // ---------- Sound (WebAudio-synthesized, no audio files) ----------
+  var soundOn = localStorage.getItem('ols_sound') !== 'off';
+  var audioCtx = null;
+  function ensureAudio() {
+    if (!soundOn) return null;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    } catch (e) { return null; }
+  }
+  function tone(freq, dur, type, vol, delay, slideTo) {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      var t0 = ctx.currentTime + (delay || 0);
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = type || 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      gain.gain.setValueAtTime(vol || 0.08, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.start(t0); osc.stop(t0 + dur + 0.02);
+    } catch (e) {}
+  }
+  var SFX = {
+    roll: function () { for (var i = 0; i < 5; i++) tone(180 + Math.random() * 120, 0.05, 'square', 0.045, i * 0.09); },
+    step: function () { tone(520, 0.05, 'sine', 0.05); },
+    out: function () { tone(420, 0.12, 'sine', 0.08, 0, 760); },
+    capture: function () { tone(700, 0.22, 'sawtooth', 0.06, 0, 160); },
+    six: function () { tone(660, 0.09, 'sine', 0.08); tone(880, 0.14, 'sine', 0.08, 0.09); },
+    home: function () { tone(587, 0.1, 'sine', 0.08); tone(880, 0.16, 'sine', 0.08, 0.1); },
+    forfeit: function () { tone(300, 0.16, 'square', 0.05, 0, 180); },
+    win: function () {
+      [523, 659, 784, 1047].forEach(function (f, i) { tone(f, 0.22, 'triangle', 0.09, i * 0.13); });
+    }
+  };
+  function refreshSoundButtons() {
+    document.querySelectorAll('.sound-toggle').forEach(function (b) {
+      b.textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+    });
+  }
+  document.querySelectorAll('.sound-toggle').forEach(function (b) {
+    b.addEventListener('click', function () {
+      soundOn = !soundOn;
+      localStorage.setItem('ols_sound', soundOn ? 'on' : 'off');
+      refreshSoundButtons();
+      if (soundOn) SFX.step();
+    });
+  });
+  refreshSoundButtons();
+
   // ---------- Identity ----------
   function getPlayerId() {
     var id = localStorage.getItem('ols_player_id');
@@ -38,7 +92,7 @@
 
   // ---------- DOM helpers ----------
   function $(id) { return document.getElementById(id); }
-  var screens = ['screen-home', 'screen-mode', 'screen-friends', 'screen-room', 'screen-game', 'screen-winner'];
+  var screens = ['screen-intro', 'screen-home', 'screen-mode', 'screen-rules', 'screen-friends', 'screen-room', 'screen-game', 'screen-winner'];
   function show(id) {
     screens.forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
     window.scrollTo(0, 0);
@@ -47,9 +101,52 @@
     btn.addEventListener('click', function () { show(btn.getAttribute('data-back')); });
   });
 
+  // ---------- Intro splash (tap to skip, auto-advances) ----------
+  var introTimer = null;
+  function leaveIntro() {
+    if (introTimer) { clearTimeout(introTimer); introTimer = null; }
+    if (!$('screen-intro').classList.contains('hidden')) show('screen-home');
+  }
+  $('screen-intro').addEventListener('click', leaveIntro);
+  introTimer = setTimeout(leaveIntro, 2100);
+
+  // ---------- Rules screen ----------
+  var rulesReturnTo = 'screen-home';
+  function openRules(from) { rulesReturnTo = from; show('screen-rules'); }
+  $('btn-howto-home').addEventListener('click', function () { openRules('screen-home'); });
+  $('btn-howto-mode').addEventListener('click', function () { openRules('screen-mode'); });
+  $('btn-rules-back').addEventListener('click', function () { show(rulesReturnTo); });
+
+  // ---------- Mode-screen settings ----------
+  var selectedCount = 4;
+  var selectedColor = 'red';
+  var lastGameKind = 'computer'; // 'computer' | 'local' | 'mp'
+  function quickModeOn() {
+    var el = $('quick-toggle');
+    return !!(el && el.checked);
+  }
+  $('count-toggle').querySelectorAll('button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      selectedCount = Number(btn.getAttribute('data-count'));
+      $('count-toggle').querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('sel', b === btn);
+      });
+    });
+  });
+  $('color-picker').querySelectorAll('button').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      selectedColor = btn.getAttribute('data-color');
+      $('color-picker').querySelectorAll('button').forEach(function (b) {
+        b.classList.toggle('sel', b === btn);
+      });
+    });
+  });
+
   // ---------- Board construction ----------
   var boardEl = $('board');
   var tokenEls = []; // [playerIdx][tokenIdx] -> element (rebuilt per game by color order)
+  var baseEls = {};       // color -> base element
+  var baseLabelEls = {};  // color -> label element
 
   function cellPos(row, col) {
     return { left: (col + 0.5) * CELL, top: (row + 0.5) * CELL };
@@ -57,7 +154,9 @@
 
   function buildBoard() {
     boardEl.innerHTML = '';
-    // Bases (6x6 corners) with inner white yard
+    baseEls = {};
+    baseLabelEls = {};
+    // Bases (6x6 corners) with inner white yard + player label pill
     var bases = [
       { color: 'red', row: 0, col: 0 },
       { color: 'green', row: 0, col: 9 },
@@ -72,7 +171,13 @@
       var inner = document.createElement('div');
       inner.className = 'base-inner';
       d.appendChild(inner);
+      var label = document.createElement('div');
+      label.className = 'base-label';
+      label.textContent = COLOR_NAME[b.color];
+      d.appendChild(label);
       boardEl.appendChild(d);
+      baseEls[b.color] = d;
+      baseLabelEls[b.color] = label;
     });
     // Track cells
     L.TRACK.forEach(function (cell, idx) {
@@ -116,13 +221,32 @@
     });
   }
 
-  function buildTokens(playerCount) {
+  // entries: [{ color, text, active }] — sets each base's label; inactive bases grey out.
+  function setBaseLabels(entries) {
+    var byColor = {};
+    entries.forEach(function (e) { byColor[e.color] = e; });
+    L.COLORS.forEach(function (color) {
+      var base = baseEls[color];
+      var label = baseLabelEls[color];
+      if (!base || !label) return;
+      var e = byColor[color];
+      if (e && e.active !== false) {
+        base.classList.remove('inactive');
+        label.textContent = e.text;
+      } else {
+        base.classList.add('inactive');
+        base.classList.remove('turn');
+      }
+    });
+  }
+
+  function buildTokens(playerColors) {
     tokenEls = [];
-    for (var p = 0; p < playerCount; p++) {
+    for (var p = 0; p < playerColors.length; p++) {
       tokenEls.push([]);
       for (var t = 0; t < 4; t++) {
         var el = document.createElement('div');
-        el.className = 'token token-' + L.COLORS[p];
+        el.className = 'token token-' + playerColors[p];
         el.dataset.player = p;
         el.dataset.token = t;
         el.addEventListener('click', onTokenTap);
@@ -206,15 +330,19 @@
   }
   function animateDice(finalValue, done) {
     var ticks = 0;
+    diceEl.classList.add('rolling');
+    SFX.roll();
     var iv = setInterval(function () {
       drawDice(1 + Math.floor(Math.random() * 6));
       ticks++;
-      if (ticks >= 6) {
+      if (ticks >= 8) {
         clearInterval(iv);
+        diceEl.classList.remove('rolling');
         drawDice(finalValue);
+        if (finalValue === 6) SFX.six();
         if (done) done();
       }
-    }, 70);
+    }, 75);
   }
   drawDice(6);
 
@@ -226,23 +354,41 @@
   function setTurn(color, text) {
     turnDotEl.style.background = COLOR_HEX[color];
     turnTextEl.textContent = text;
+    // Dice takes the current player's colour; their base pulses.
+    diceEl.style.setProperty('--dice-color', COLOR_HEX[color]);
+    L.COLORS.forEach(function (c) {
+      if (baseEls[c]) baseEls[c].classList.toggle('turn', c === color);
+    });
   }
   function setDiceEnabled(on) { diceEl.classList.toggle('disabled', !on); }
 
   // Animate one token stepwise from one progress to another (visual only).
-  function animateTokenPath(playerIdx, tokenIdx, fromProg, toProg, done) {
+  // Leaving base (fromProg === -1) slides the token to its start square.
+  function animateTokenPath(color, playerIdx, tokenIdx, fromProg, toProg, done) {
     var el = tokenEls[playerIdx][tokenIdx];
-    if (!el || fromProg === -1 || toProg - fromProg > 6 || toProg < fromProg) {
+    if (!el || toProg < fromProg) {
       if (done) done();
       return;
     }
-    var color = L.COLORS[playerIdx];
+    if (fromProg === -1) {
+      SFX.out();
+      var xy = tokenXY(color, tokenIdx, toProg);
+      el.style.left = xy.left + '%';
+      el.style.top = xy.top + '%';
+      if (done) setTimeout(done, 260);
+      return;
+    }
+    if (toProg - fromProg > 6) {
+      if (done) done();
+      return;
+    }
     var step = fromProg;
     (function next() {
       step++;
-      var xy = tokenXY(color, tokenIdx, step);
-      el.style.left = xy.left + '%';
-      el.style.top = xy.top + '%';
+      var xy2 = tokenXY(color, tokenIdx, step);
+      el.style.left = xy2.left + '%';
+      el.style.top = xy2.top + '%';
+      SFX.step();
       if (step < toProg) setTimeout(next, 190);
       else if (done) setTimeout(done, 190);
     })();
@@ -258,6 +404,24 @@
   }
 
   // ---------- Winner ----------
+  function launchConfetti() {
+    var box = $('confetti');
+    if (!box) return;
+    box.innerHTML = '';
+    var palette = ['#e63946', '#2a9d4a', '#f4b41a', '#2f6fd0', '#f2f3f5'];
+    for (var i = 0; i < 42; i++) {
+      var piece = document.createElement('div');
+      piece.className = 'confetti-piece';
+      piece.style.left = (Math.random() * 100) + '%';
+      piece.style.background = palette[i % palette.length];
+      piece.style.animationDuration = (2.2 + Math.random() * 1.6) + 's';
+      piece.style.animationDelay = (Math.random() * 0.7) + 's';
+      if (i % 3 === 0) piece.style.borderRadius = '50%';
+      box.appendChild(piece);
+    }
+    setTimeout(function () { box.innerHTML = ''; }, 4800);
+  }
+
   function showWinner(state, names) {
     var ranks = L.rankings(state);
     var win = ranks[0];
@@ -281,12 +445,16 @@
       ul.appendChild(li);
     });
     show('screen-winner');
+    launchConfetti();
+    SFX.win();
+    haptic('heavy');
   }
 
   // ============================================================
-  // Computer mode
+  // Local games: vs Computer + Same-Screen pass-and-play
   // ============================================================
-  var local = null; // { state, names, timers: [] }
+  var local = null; // { state, names, humans, humanIdx, mode, count, busy, timers: [] }
+  var lastLocalSettings = null; // for Play Again
   function clearLocalTimers() {
     if (local) local.timers.forEach(clearTimeout);
     if (local) local.timers = [];
@@ -297,21 +465,66 @@
     return id;
   }
 
-  function startComputerGame() {
+  var OPPOSITE = { red: 'yellow', yellow: 'red', green: 'blue', blue: 'green' };
+  // Active seat colours in board order. 2P = opposite corners; 3P keeps the
+  // human's colour in play; 4P = everyone.
+  function activeColors(count, humanColor) {
+    var cols;
+    if (count === 2) {
+      cols = [humanColor, OPPOSITE[humanColor]];
+    } else if (count === 3) {
+      cols = L.COLORS.slice(0, 3);
+      if (cols.indexOf(humanColor) === -1) cols[2] = humanColor;
+    } else {
+      cols = L.COLORS.slice();
+    }
+    return L.COLORS.filter(function (c) { return cols.indexOf(c) !== -1; });
+  }
+
+  // mode: 'computer' | 'local'. count: 2..4.
+  function startLocalGame(mode, count) {
     stopMultiplayer();
     clearLocalTimers();
+    var humanColor = mode === 'computer' ? selectedColor : 'red';
+    var colors = activeColors(count, humanColor);
+    var winTokens = quickModeOn() ? 1 : 4;
+    var state = L.createGame(count, colors, winTokens);
+    var humanIdx = colors.indexOf(humanColor);
+    var names = colors.map(function (c, i) {
+      if (mode === 'local') return 'Player ' + (i + 1) + ' (' + COLOR_NAME[c] + ')';
+      return COLOR_NAME[c] + (i === humanIdx ? ' (You)' : ' (Computer)');
+    });
+    var humans = mode === 'local'
+      ? colors.map(function (_, i) { return i; })
+      : [humanIdx];
     buildBoard();
-    buildTokens(4);
+    buildTokens(colors);
+    setBaseLabels(colors.map(function (c, i) {
+      var text;
+      if (mode === 'local') text = 'Player ' + (i + 1) + ' — ' + COLOR_NAME[c];
+      else text = (i === humanIdx ? 'You — ' : 'Computer — ') + COLOR_NAME[c];
+      return { color: c, text: text, active: true };
+    }));
     local = {
-      state: L.createGame(4),
-      names: ['You', 'Computer Green', 'Computer Yellow', 'Computer Blue'],
+      state: state,
+      names: names,
+      humans: humans,
+      humanIdx: humanIdx,
+      mode: mode,
+      count: count,
       busy: false,
       timers: []
     };
+    lastLocalSettings = { mode: mode, count: count };
+    lastGameKind = mode;
     show('screen-game');
     renderTokens(local.state, null);
     drawDice(6);
     localTurn();
+  }
+
+  function isHumanTurn(p) {
+    return local && local.humans.indexOf(p) !== -1;
   }
 
   function localTurn() {
@@ -322,12 +535,23 @@
       return;
     }
     var p = s.turn;
-    var isHuman = p === 0;
-    setTurn(s.players[p].color, isHuman ? 'Your turn' : local.names[p] + ' is playing');
+    var color = s.players[p].color;
+    var human = isHumanTurn(p);
+    var turnText;
+    if (human) {
+      turnText = local.mode === 'local'
+        ? local.names[p] + ' — your turn'
+        : 'Your turn (' + COLOR_NAME[color] + ')';
+    } else {
+      turnText = local.names[p] + ' is playing';
+    }
+    setTurn(color, turnText);
     renderTokens(s, null);
-    if (isHuman) {
+    if (human) {
       setDiceEnabled(true);
-      setMessage('Tap the dice to roll');
+      setMessage(local.mode === 'local'
+        ? local.names[p] + ': tap the dice to roll'
+        : 'Tap the dice to roll');
     } else {
       setDiceEnabled(false);
       setMessage(local.names[p] + ' is thinking');
@@ -342,6 +566,12 @@
     var value = L.rollDice(s);
     animateDice(value, function () {
       if (!local) return;
+      if (s.forfeit) {
+        SFX.forfeit();
+        setMessage(local.names[p] + ' rolled three 6s. Turn skipped');
+        later(function () { L.skipTurn(s); localTurn(); }, 1100);
+        return;
+      }
       var movable = L.movableTokens(s, p, value);
       if (movable.length === 0) {
         setMessage(local.names[p] + ' rolled ' + value + '. No move');
@@ -356,43 +586,61 @@
   function localDoMove(playerIdx, tokenIdx) {
     if (!local) return;
     var s = local.state;
+    var color = s.players[playerIdx].color;
     var from = s.players[playerIdx].tokens[tokenIdx];
     var to = L.moveResult(from, s.dice);
     local.busy = true;
-    animateTokenPath(playerIdx, tokenIdx, from, to, function () {
+    animateTokenPath(color, playerIdx, tokenIdx, from, to, function () {
       if (!local) return;
       var ev = L.applyMove(s, tokenIdx);
-      local.busy = false;
+      // Captured tokens slide back to base (slower transition).
+      var capturedEls = (ev.captured || []).map(function (c) { return tokenEls[c.player][c.token]; });
+      capturedEls.forEach(function (el) { if (el) el.classList.add('returning'); });
       renderTokens(s, null);
+      if (capturedEls.length) {
+        SFX.capture();
+        setTimeout(function () {
+          capturedEls.forEach(function (el) { if (el) el.classList.remove('returning'); });
+        }, 560);
+      }
+      if (ev.finishedToken) SFX.home();
+      local.busy = false;
       var note = describeEvent(ev, local.names);
       if (note) setMessage(note);
       if (ev.winner !== null) {
         later(function () { showWinner(s, local.names); }, 700);
         return;
       }
-      later(localTurn, ev.captured.length ? 500 : 250);
+      later(localTurn, ev.captured.length ? 700 : 250);
     });
   }
 
-  // Human input (computer mode)
+  // Human input (computer + local modes)
   diceEl.addEventListener('click', function () {
     if (mp.active) { mpRoll(); return; }
     if (!local || local.busy) return;
     var s = local.state;
-    if (s.turn !== 0 || s.phase !== 'roll') return;
+    if (!isHumanTurn(s.turn) || s.phase !== 'roll') return;
     haptic('medium');
     setDiceEnabled(false);
+    var p = s.turn;
     var value = L.rollDice(s);
     animateDice(value, function () {
       if (!local) return;
-      var movable = L.movableTokens(s, 0, value);
+      if (s.forfeit) {
+        SFX.forfeit();
+        setMessage(local.names[p] + ' rolled three 6s. Turn skipped');
+        later(function () { L.skipTurn(s); localTurn(); }, 1100);
+        return;
+      }
+      var movable = L.movableTokens(s, p, value);
       if (movable.length === 0) {
-        setMessage('You rolled ' + value + '. No move possible');
+        setMessage(local.names[p] + ' rolled ' + value + '. No move possible');
         later(function () { L.skipTurn(s); localTurn(); }, 1000);
         return;
       }
-      renderTokens(s, { player: 0, tokens: movable });
-      setMessage('You rolled ' + value + '. Tap a glowing token');
+      renderTokens(s, { player: p, tokens: movable });
+      setMessage(local.names[p] + ' rolled ' + value + '. Tap a glowing token');
     });
   });
 
@@ -403,10 +651,10 @@
     if (mp.active) { mpMove(p, t); return; }
     if (!local || local.busy) return;
     var s = local.state;
-    if (s.turn !== 0 || p !== 0 || s.phase !== 'move') return;
-    if (L.movableTokens(s, 0, s.dice).indexOf(t) === -1) return;
+    if (!isHumanTurn(s.turn) || p !== s.turn || s.phase !== 'move') return;
+    if (L.movableTokens(s, s.turn, s.dice).indexOf(t) === -1) return;
     haptic('light');
-    localDoMove(0, t);
+    localDoMove(s.turn, t);
   }
 
   // ============================================================
@@ -545,11 +793,21 @@
     if (!game) return;
     if ($('screen-game').classList.contains('hidden') && $('screen-winner').classList.contains('hidden')) {
       buildBoard();
-      buildTokens(game.players.length);
+      buildTokens(game.players.map(function (pl) { return pl.color; }));
       mpPrevTokens = null;
       show('screen-game');
     }
-    mp.names = res.players.map(function (pl) { return pl.name; });
+    lastGameKind = 'mp';
+    mp.names = res.players.map(function (pl) {
+      return pl.name + ' (' + COLOR_NAME[pl.color] + ')';
+    });
+    setBaseLabels(res.players.map(function (pl, i) {
+      return {
+        color: pl.color,
+        text: (i === mp.myIndex ? 'You — ' : pl.name + ' — ') + COLOR_NAME[pl.color],
+        active: true
+      };
+    }));
 
     // Animate the most recent move if we can identify it.
     var movable = null;
@@ -564,13 +822,21 @@
       var prevProg = mpPrevTokens[lm.player] && mpPrevTokens[lm.player][lm.token];
       if (typeof prevProg === 'number' && prevProg !== lm.to) {
         animated = true;
-        renderTokens(game, movable); // set final positions first (captures snap)
+        var capturedEls = (lm.captured || []).map(function (c) { return tokenEls[c.player][c.token]; });
+        capturedEls.forEach(function (el) { if (el) el.classList.add('returning'); });
+        renderTokens(game, movable); // set final positions first (captures slide back)
+        if (capturedEls.length) {
+          SFX.capture();
+          setTimeout(function () {
+            capturedEls.forEach(function (el) { if (el) el.classList.remove('returning'); });
+          }, 560);
+        }
         // rewind mover visually, then animate
         var el = tokenEls[lm.player][lm.token];
         var xy0 = tokenXY(game.players[lm.player].color, lm.token, prevProg);
         el.style.left = xy0.left + '%';
         el.style.top = xy0.top + '%';
-        animateTokenPath(lm.player, lm.token, prevProg, lm.to, function () {
+        animateTokenPath(game.players[lm.player].color, lm.player, lm.token, prevProg, lm.to, function () {
           renderTokens(game, movable);
         });
       }
@@ -587,10 +853,15 @@
     }
 
     var turnPlayer = game.players[game.turn];
-    setTurn(turnPlayer.color, myTurn ? 'Your turn' : mp.names[game.turn] + ' is playing');
+    setTurn(turnPlayer.color, myTurn
+      ? 'Your turn (' + COLOR_NAME[turnPlayer.color] + ')'
+      : mp.names[game.turn] + ' is playing');
     setDiceEnabled(myTurn && game.phase === 'roll' && !mp.busy);
     if (myTurn && game.phase === 'roll') setMessage('Tap the dice to roll');
-    else if (myTurn && game.phase === 'move') setMessage('You rolled ' + game.dice + '. Tap a glowing token');
+    else if (myTurn && game.phase === 'move') setMessage(mp.names[mp.myIndex] + ' rolled ' + game.dice + '. Tap a glowing token');
+    else if (res.lastRoll && res.lastRoll.noMove) {
+      setMessage(mp.names[res.lastRoll.player] + ' rolled ' + res.lastRoll.value + '. No move');
+    }
     else if (res.lastMove) {
       var note = describeEvent(res.lastMove, mp.names);
       setMessage(note || (mp.names[game.turn] + ' is playing'));
@@ -645,7 +916,12 @@
 
   // ---------- Navigation wiring ----------
   $('btn-play').addEventListener('click', function () { show('screen-mode'); });
-  $('btn-mode-computer').addEventListener('click', startComputerGame);
+  $('btn-mode-computer').addEventListener('click', function () {
+    startLocalGame('computer', selectedCount);
+  });
+  $('btn-mode-local').addEventListener('click', function () {
+    startLocalGame('local', selectedCount);
+  });
   $('btn-mode-friends').addEventListener('click', function () {
     if (!$('input-name').value && tgName) $('input-name').value = tgName;
     show('screen-friends');
@@ -657,8 +933,9 @@
     show('screen-home');
   });
   $('btn-play-again').addEventListener('click', function () {
-    if (mp.code || mp.names.length) { show('screen-friends'); }
-    else startComputerGame();
+    if (lastGameKind === 'mp') { show('screen-friends'); }
+    else if (lastLocalSettings) { startLocalGame(lastLocalSettings.mode, lastLocalSettings.count); }
+    else startLocalGame('computer', selectedCount);
   });
   $('btn-winner-home').addEventListener('click', function () {
     clearLocalTimers();
@@ -667,5 +944,5 @@
     show('screen-home');
   });
 
-  show('screen-home');
+  show('screen-intro');
 })();
